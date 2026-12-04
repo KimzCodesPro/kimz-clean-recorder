@@ -46,12 +46,13 @@ final class AudioProcessor {
     private var depth = VoiceDepth(amount: 0)
     private var power = Power(amount: 0)
     private var air = AirRestore()
-    private var limiter = Limiter()
+    private var limiter = LookaheadLimiter()
 
     private var pending: [Float] = []         // high-passed input waiting for a full DFN frame
     private var frameOut: [Float]
     private var out: [Float] = []
     private var toDrop: Int                   // DFN latency still to discard
+    private var limiterWarmup = LookaheadLimiter().latency  // limiter's 3 ms delay, discarded at its output
 
     // Timing: input sample index <-> host time, refreshed every buffer (no clock drift).
     private var inputCount: Int64 = 0
@@ -152,6 +153,7 @@ final class AudioProcessor {
         }
         if p.warmth { s = warmth.process(s) }
         s = limiter.process(s)
+        if limiterWarmup > 0 { limiterWarmup -= 1; return }  // keeps audio in sync with video
         out.append(s)
 
         peak = max(peak, abs(s))
