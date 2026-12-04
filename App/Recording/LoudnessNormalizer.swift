@@ -45,7 +45,9 @@ enum LoudnessNormalizer {
         }
         writer.startSession(atSourceTime: .zero)
 
-        let limiter = Locked(Limiter())  // shared with the audio callback
+        // Lookahead limiter: no clipping distortion. Its 3 ms delay shifts audio by 3 ms here,
+        // far below what anyone can notice (one video frame at 60 fps is 16.7 ms).
+        let limiter = Locked(LookaheadLimiter())  // shared with the audio callback
         let group = DispatchGroup()
 
         group.enter()
@@ -97,7 +99,7 @@ enum LoudnessNormalizer {
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).wav")
         let output = try AVAudioFile(forWriting: tmp, settings: input.fileFormat.settings,
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
-        var limiter = Limiter()
+        var limiter = LookaheadLimiter()
         guard let buf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 48_000) else { return }
         while input.framePosition < input.length {
             try input.read(into: buf)
