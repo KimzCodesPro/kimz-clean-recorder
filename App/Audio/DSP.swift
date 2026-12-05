@@ -100,7 +100,7 @@ enum NoiseStrength: String, CaseIterable, Identifiable {
 // MARK: - Voice presets
 
 enum VoicePreset: String, CaseIterable, Identifiable {
-    case natural, warm, soft, bright, broadcast
+    case clean, natural, warm, soft, bright, broadcast
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
 
@@ -116,11 +116,17 @@ enum VoicePreset: String, CaseIterable, Identifiable {
         var softShelfDB: Double = 0   // shelf from 5 kHz: tames sharpness
         var sibilanceDipDB: Double = 0 // dip at 6.5 kHz: softer "s" sounds
         var clarityDB: Double = 0     // peak at 3 kHz: word clarity without "s" harshness
+        var deEssThreshold: Float = 0.30 // high band / whole voice; higher = gentler de-esser
     }
 
     var values: Values {
         switch self {
         // Clearly different on purpose: up to ~11 dB apart in the bands people hear most.
+        // Clean: close to the raw mic, for good full-range mics (e.g. BOYA). Flat tone, very light
+        // compression, gentle de-esser. Made after comparing with a DU Recorder sample the owner
+        // liked: it kept natural low-mid warmth and open highs that the other styles cut.
+        case .clean:     Values(bodyDB: 0, mudDB: 0, presenceDB: 1, airDB: 2, compThreshold: -20, compRatio: 1.5, compMakeup: 2, warmth: 0,
+                                deEssThreshold: 0.6)
         case .natural:   Values(bodyDB: 0, mudDB: -2, presenceDB: 2, airDB: 1, compThreshold: -24, compRatio: 2, compMakeup: 4, warmth: 0.1)
         case .warm:      Values(bodyDB: 5, mudDB: -1, presenceDB: -1, airDB: -4, compThreshold: -24, compRatio: 2.5, compMakeup: 5, warmth: 0.4)
         // Soft: for bright / close mics (e.g. Jabra Evolve2 65). Tames the highs, then wins back

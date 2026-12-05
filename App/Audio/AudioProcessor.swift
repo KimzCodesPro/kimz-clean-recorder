@@ -88,6 +88,7 @@ final class AudioProcessor {
             eq = VoiceEQ(v)
             compressor = Compressor(v)
             warmth.amount = v.warmth
+            deEsser.ratioThreshold = v.deEssThreshold
             builtPreset = p.preset
         }
 

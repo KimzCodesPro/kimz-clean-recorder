@@ -57,6 +57,7 @@ struct SettingsView: View {
                 Picker("Target", selection: $loudnessTarget) {
                     Text("−14 LUFS (YouTube)").tag(-14.0)
                     Text("−16 LUFS (Podcast)").tag(-16.0)
+                    Text("−18 LUFS (Soft, relaxed)").tag(-18.0)
                 }
                 .disabled(!normalize)
                 Toggle("Also save clean audio as .wav", isOn: $saveWav)
