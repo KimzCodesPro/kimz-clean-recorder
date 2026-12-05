@@ -9,6 +9,11 @@ struct ControlPanel: View {
                 Text("Screen").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
                 ThemePicker().frame(width: 190)
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.borderless)
+                .help("Settings")
             }
 
             DisplayGrid()
@@ -36,6 +41,7 @@ struct ControlPanel: View {
             .pickerStyle(.menu)
             .disabled(!rec.enhance)
             DepthSlider()
+            LoudnessPicker()
             Toggle(isOn: $rec.monitoring) {
                 Label("Hear yourself (use headphones)", systemImage: "headphones")
             }
@@ -149,6 +155,35 @@ private struct PercentSlider: View {
                 .frame(width: 42, alignment: .trailing)
         }
         .help(help)
+    }
+}
+
+// MARK: - Loudness (final file level)
+
+struct LoudnessPicker: View {
+    @AppStorage(Pref.normalize) private var normalize = true
+    @AppStorage(Pref.loudnessTarget) private var target = -14.0
+
+    /// One menu: off, or one of the targets. Off = the mic volume sets the final level.
+    private var selection: Binding<Double> {
+        Binding(get: { normalize ? target : 0 },
+                set: { v in
+                    if v == 0 { normalize = false } else { normalize = true; target = v }
+                })
+    }
+
+    var body: some View {
+        Picker(selection: selection) {
+            Text("YouTube (−14 LUFS)").tag(-14.0)
+            Text("Podcast (−16 LUFS)").tag(-16.0)
+            Text("Soft, relaxed (−18 LUFS)").tag(-18.0)
+            Divider()
+            Text("Off (mic volume sets the level)").tag(0.0)
+        } label: {
+            Label("Loudness", systemImage: "speaker.wave.2")
+        }
+        .pickerStyle(.menu)
+        .help("How loud the saved file is. Applied after you press Stop.")
     }
 }
 

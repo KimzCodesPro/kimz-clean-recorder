@@ -47,6 +47,8 @@ struct MenuBarPanel: View {
             .controlSize(.small)
             DepthSlider()
                 .controlSize(.small)
+            LoudnessPicker()
+                .controlSize(.small)
             Toggle("Hear yourself", isOn: $rec.monitoring)
                 .toggleStyle(.switch)
                 .controlSize(.small)
