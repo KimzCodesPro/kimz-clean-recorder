@@ -33,7 +33,7 @@ struct ControlPanel: View {
             Picker("Voice style", selection: $rec.preset) {
                 ForEach(VoicePreset.allCases) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .disabled(!rec.enhance)
             DepthSlider()
             Toggle(isOn: $rec.monitoring) {

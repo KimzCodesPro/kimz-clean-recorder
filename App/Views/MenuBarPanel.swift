@@ -42,7 +42,7 @@ struct MenuBarPanel: View {
             Picker("Voice style", selection: $rec.preset) {
                 ForEach(VoicePreset.allCases) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
             .controlSize(.small)
             DepthSlider()
