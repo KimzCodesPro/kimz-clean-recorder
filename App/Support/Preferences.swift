@@ -31,7 +31,8 @@ enum Pref {
     static let noiseStrength = "noiseStrength"
     static let popReducer = "popReducer"
     static let roomEcho = "roomEcho"
-    static let expander = "expander"
+    static let expander = "expander"            // legacy on/off, migrated to keyboardCleanup
+    static let keyboardCleanup = "keyboardCleanup"
     static let warmth = "warmth"
     static let normalize = "normalizeLoudness"
     static let loudnessTarget = "loudnessTarget"
@@ -56,6 +57,7 @@ enum Pref {
             popReducer: true,
             roomEcho: false,
             expander: true,
+            keyboardCleanup: KeyboardCleanup.medium.rawValue,
             warmth: false,
             normalize: true,
             loudnessTarget: -14.0,

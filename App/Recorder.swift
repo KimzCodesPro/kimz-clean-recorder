@@ -32,7 +32,8 @@ final class Recorder: ObservableObject {
     @Published var noiseStrength: NoiseStrength { didSet { pushParams(); save(noiseStrength.rawValue, Pref.noiseStrength) } }
     @Published var popReducer: Bool { didSet { pushParams(); save(popReducer, Pref.popReducer) } }
     @Published var roomEcho: Bool { didSet { pushParams(); save(roomEcho, Pref.roomEcho) } }
-    @Published var expander: Bool { didSet { pushParams(); save(expander, Pref.expander) } }
+    /// AI cleanup between words (keyboard hits, breaths). Independent of noise strength.
+    @Published var keyboardCleanup: KeyboardCleanup { didSet { pushParams(); save(keyboardCleanup.rawValue, Pref.keyboardCleanup) } }
     @Published var warmth: Bool { didSet { pushParams(); save(warmth, Pref.warmth) } }
     /// 0 ... 1: deeper voice / stronger bass.
     @Published var depth: Double { didSet { pushParams(); save(depth, Pref.depth) } }
@@ -84,7 +85,9 @@ final class Recorder: ObservableObject {
         noiseStrength = NoiseStrength(rawValue: d.string(forKey: Pref.noiseStrength) ?? "") ?? .strong
         popReducer = d.bool(forKey: Pref.popReducer)
         roomEcho = d.bool(forKey: Pref.roomEcho)
-        expander = d.bool(forKey: Pref.expander)
+        // Migrate the old on/off switch: off stays off, on becomes Medium (the old Strong-equivalent depth).
+        keyboardCleanup = !d.bool(forKey: Pref.expander) ? .off
+            : KeyboardCleanup(rawValue: d.string(forKey: Pref.keyboardCleanup) ?? "") ?? .medium
         warmth = d.bool(forKey: Pref.warmth)
         depth = d.double(forKey: Pref.depth)
         power = d.double(forKey: Pref.power)
@@ -315,7 +318,7 @@ final class Recorder: ObservableObject {
         processor.params.set(AudioProcessor.Params(
             noiseCancel: noiseCancel, noiseStrength: noiseStrength,
             enhance: enhance, preset: preset, gain: Float(micGain),
-            popReducer: popReducer, roomEcho: roomEcho, voiceGate: expander, warmth: warmth,
+            popReducer: popReducer, roomEcho: roomEcho, keyboardCleanup: keyboardCleanup, warmth: warmth,
             depth: Float(depth), power: Float(power), airRestore: airRestoreActive))
     }
 

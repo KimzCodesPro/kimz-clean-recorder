@@ -32,6 +32,14 @@ struct ControlPanel: View {
             .pickerStyle(.segmented)
             .disabled(!rec.noiseCancel)
             .help("Lower strength keeps more of your voice; higher removes more noise")
+            Picker(selection: $rec.keyboardCleanup) {
+                ForEach(KeyboardCleanup.allCases) { Text($0.label).tag($0) }
+            } label: {
+                Label("Keyboard", systemImage: "keyboard")
+            }
+            .pickerStyle(.segmented)
+            .disabled(!rec.noiseCancel)
+            .help("Keyboard cleanup: turns down key hits between your words. Never touches your voice while you speak.")
             Toggle(isOn: $rec.enhance) {
                 Label("Enhance voice", systemImage: "sparkles")
             }

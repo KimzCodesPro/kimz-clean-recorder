@@ -13,7 +13,7 @@ final class AudioProcessor {
         var gain: Float = 1           // linear, 0...2 (0 % ... 200 %)
         var popReducer = true
         var roomEcho = false
-        var voiceGate = true          // AI silence & keyboard cleanup
+        var keyboardCleanup = KeyboardCleanup.medium  // AI gate between words
         var warmth = false
         var depth: Float = 0          // 0...1, deeper / stronger bass
         var power: Float = 0          // 0...1, bigger, "amplified" voice
@@ -114,8 +114,8 @@ final class AudioProcessor {
                     }
                 }
                 // The gate needs the model's speech estimate, so it only runs with noise cancel on.
-                gate.floor = p.noiseStrength.gateFloor
-                gate.update(snrDB: p.noiseCancel && p.voiceGate ? snr : 100)
+                gate.floor = p.keyboardCleanup.floor
+                gate.update(snrDB: p.noiseCancel && p.keyboardCleanup != .off ? snr : 100)
                 writer?.logFrame(snrDB: snr, gateGain: gate.gain)
                 for y in frameOut { post(y, p) }
                 start += frameLength

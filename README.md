@@ -13,7 +13,8 @@ Pick a screen, pick a mic, press Record, and you get a small, sharp `.mp4` with 
 - **Depth slider:** bass boost, deeper voice and stronger bass (low-shelf boost below ~160 Hz), adjustable while recording.
 - **Air restore** (Auto for headset mics): rebuilds the 8–11 kHz crispness that call-quality mics like the Jabra Evolve2 65 don't record. Any mic format is converted to 48 kHz automatically.
 - **Power slider:** an "amplified", radio-style voice: fast compression plus saturation, so it sounds bigger at the same loudness.
-- **Extra voice tools** (in Settings): pop reducer, AI silence & keyboard cleanup (voice gate driven by the model's speech detection), light room echo reduction, warmth.
+- **Extra voice tools** (in Settings): pop reducer, light room echo reduction, warmth.
+- **Keyboard cleanup** (Off / Light / Medium / Strong): AI voice gate that turns down key hits between words, independent of noise strength. Driven by the model's speech detection, so it never touches your voice while you speak.
 - **Loudness normalization** after recording, to −14 LUFS (YouTube), −16 LUFS (podcast) or −18 LUFS (soft, relaxed). The video is copied untouched.
 - **Hear yourself:** live headphone monitoring of the processed voice.
 - **Limiter** always on, so the audio never clips.

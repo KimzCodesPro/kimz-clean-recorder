@@ -86,13 +86,22 @@ enum NoiseStrength: String, CaseIterable, Identifiable {
         case .max: 100
         }
     }
-    /// How far the voice gate turns down sound between words.
-    var gateFloor: Float {
+}
+
+// MARK: - Keyboard cleanup
+
+/// How far the AI voice gate turns sound down between words (keyboard hits, breaths, room).
+/// Independent of NoiseStrength: keep the voice natural (Balanced) and still push key hits way down.
+enum KeyboardCleanup: String, CaseIterable, Identifiable {
+    case off, light, medium, strong
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var floor: Float {
         switch self {
-        case .light: 0.32      // −10 dB
-        case .balanced: 0.18   // −15 dB
-        case .strong: 0.1      // −20 dB
-        case .max: 0.03        // −30 dB
+        case .off: 1          //   0 dB
+        case .light: 0.32     // −10 dB
+        case .medium: 0.1     // −20 dB
+        case .strong: 0.032   // −30 dB
         }
     }
 }
