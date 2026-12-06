@@ -41,7 +41,11 @@ struct SettingsView: View {
                     ForEach(VoicePreset.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Pop reducer (p / b sounds)", isOn: $rec.popReducer)
-                Toggle("Silence & keyboard cleanup (AI)", isOn: $rec.expander)
+                Picker("Keyboard cleanup (AI)", selection: $rec.keyboardCleanup) {
+                    ForEach(KeyboardCleanup.allCases) { Text($0.label).tag($0) }
+                }
+                Text("Turns down key hits and other sounds between your words (Light −10, Medium −20, Strong −30 dB). Never touches your voice while you speak. Needs noise cancel on.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Room echo reduction", isOn: $rec.roomEcho)
                 Toggle("Warmth", isOn: $rec.warmth)
                 Picker("Air restore", selection: $rec.airMode) {

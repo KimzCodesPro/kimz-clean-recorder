@@ -47,6 +47,11 @@ struct MenuBarPanel: View {
             .controlSize(.small)
             DepthSlider()
                 .controlSize(.small)
+            Picker("Keyboard", selection: $rec.keyboardCleanup) {
+                ForEach(KeyboardCleanup.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
             LoudnessPicker()
                 .controlSize(.small)
             Toggle("Hear yourself", isOn: $rec.monitoring)
