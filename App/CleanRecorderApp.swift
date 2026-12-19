@@ -25,6 +25,7 @@ struct CleanRecorderApp: App {
                 .environmentObject(recorder)
         }
         .windowResizability(.contentSize)
+        .defaultPosition(.top)
 
         MenuBarExtra {
             MenuBarPanel()

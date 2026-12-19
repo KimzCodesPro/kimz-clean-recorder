@@ -74,6 +74,7 @@ struct MenuBarPanel: View {
         }
         .padding(14)
         .frame(width: 360)
+        .fitsScreen()
         .onAppear { rec.bootstrap(); rec.surfaceAppeared() }
         .onDisappear { rec.surfaceDisappeared() }
     }

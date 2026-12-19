@@ -71,6 +71,7 @@ struct ControlPanel: View {
         .toggleStyle(.switch)
         .padding(18)
         .frame(width: 380)
+        .fitsScreen()
         .onAppear { rec.bootstrap(); rec.surfaceAppeared() }
         .onDisappear {
             rec.surfaceDisappeared()
