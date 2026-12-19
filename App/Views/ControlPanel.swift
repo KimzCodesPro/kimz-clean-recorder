@@ -21,6 +21,7 @@ struct ControlPanel: View {
             Divider()
             MicControls()
             AutoSetupCard()
+            MicMatchCard()
             Divider()
 
             Toggle(isOn: $rec.noiseCancel) {
@@ -299,7 +300,7 @@ struct AutoSetupCard: View {
                 Button { Task { await rec.runAutoSetup() } } label: {
                     Label("Auto setup", systemImage: "wand.and.stars")
                 }
-                .disabled(rec.state != .idle)
+                .disabled(rec.state != .idle || rec.micMatchPhase.isListening)
                 Text("8 s: measures your room and voice, then sets everything")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -351,6 +352,86 @@ struct AutoSetupCard: View {
                      "Strength \(r.strength.label)", "Keyboard \(r.keyboard.label)", "Rumble \(r.rumble.shortLabel)"]
         if let g = r.gain { parts.insert("Mic volume \(Int((g * 100).rounded()))%", at: 0) }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Mic match
+
+/// Make any mic sound like your favourite one (e.g. BOYA → MacBook mic).
+struct MicMatchCard: View {
+    @EnvironmentObject private var rec: Recorder
+
+    var body: some View {
+        switch rec.micMatchPhase {
+        case .listening(let s):
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Talk normally… \(s)", systemImage: "waveform").font(.callout.weight(.semibold))
+                Text("Learning how \(rec.selectedMicName) sounds. Talk like in your videos, don't type.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ProgressView(value: Double(MicMatch.seconds - s), total: Double(MicMatch.seconds))
+            }
+            .padding(8)
+            .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        case .done(let message):
+            HStack(alignment: .top) {
+                Label(message, systemImage: "slider.vertical.3").font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("OK") { rec.dismissMicMatchMessage() }.controlSize(.small)
+            }
+            .padding(8)
+            .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        case .idle:
+            idle
+        }
+    }
+
+    @ViewBuilder private var idle: some View {
+        let busy = rec.state != .idle || rec.autoSetup.isRunning
+        if let ref = rec.micMatchReference {
+            if ref.id == rec.selectedMicID {
+                HStack {
+                    Label("Mic match reference: this mic", systemImage: "star.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Update") { Task { await rec.learnMicMatch(asReference: true) } }
+                        .controlSize(.small).disabled(busy)
+                        .help("Listen again (15 s) and save this mic's sound as the reference")
+                }
+            } else if let gains = rec.selectedMicMatch {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: $rec.micMatchOn) {
+                        Label("Sound like \(ref.name)", systemImage: "slider.vertical.3")
+                    }
+                    HStack {
+                        Text(MicMatch.summary(gains)).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Re-match") { Task { await rec.learnMicMatch(asReference: false) } }
+                            .disabled(busy)
+                        Button("Remove") { rec.removeMicMatch() }
+                    }
+                    .controlSize(.small)
+                }
+            } else {
+                HStack {
+                    Button { Task { await rec.learnMicMatch(asReference: false) } } label: {
+                        Label("Match to \(ref.name)", systemImage: "slider.vertical.3")
+                    }
+                    .disabled(busy)
+                    Text("15 s: makes this mic sound like your reference")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            HStack {
+                Button { Task { await rec.learnMicMatch(asReference: true) } } label: {
+                    Label("Save as reference", systemImage: "star")
+                }
+                .disabled(busy)
+                Text("Mic match: pick the mic that sounds best to you, save it, then match other mics to it")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

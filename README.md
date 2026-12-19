@@ -17,6 +17,7 @@ Pick a screen, pick a mic, press Record, and you get a small, sharp `.mp4` with 
 - **Keyboard cleanup** (Off / Light / Medium / Strong): AI voice gate that turns down key hits between words, independent of noise strength. Driven by the model's speech detection, so it never touches your voice while you speak.
 - **Auto setup**: 3 s quiet + 5 s talking, then it sets mic volume, voice style, Strength, Keyboard and Rumble for your mic and room, with warnings if the mic is too far or clipping. One-click Undo.
 - **Mouth click remover**: turns down tongue / saliva clicks (high-frequency bursts under 4 ms, 12 dB above both sides) with a linear-phase band split, so the voice under 4.5 kHz is untouched. Adds 23 ms of fixed delay (compensated, so A/V stays in sync).
+- **Mic match**: save your best-sounding mic as the reference (15 s of talking), then match any other mic to it. The app measures both voice spectra (1/3-octave FFT) and applies a gentle correction EQ (±6 dB, level-neutral) whenever that mic is selected.
 - **Rumble filter**: Gentle 80 Hz / Medium 100 Hz / Strong 120 Hz (steep 4th order).
 - **Before / after**: while monitoring, flip between the processed voice and the original mic.
 - **Loudness normalization** after recording, to −14 LUFS (YouTube), −16 LUFS (podcast) or −18 LUFS (soft, relaxed). The video is copied untouched.

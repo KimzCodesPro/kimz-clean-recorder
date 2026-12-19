@@ -42,6 +42,9 @@ enum Pref {
     static let airMode = "airRestoreMode"
     static let mouthClicks = "mouthClickRemover"
     static let rumble = "rumbleFilter"
+    static let micMatchOn = "micMatchOn"
+    static let micMatchReference = "micMatchReference"   // ["id", "name", "bands"]
+    static let micMatches = "micMatches"                 // [mic ID: [dB gains]]
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -68,6 +71,7 @@ enum Pref {
             airMode: AirMode.auto.rawValue,
             mouthClicks: true,
             rumble: RumbleFilter.gentle.rawValue,
+            micMatchOn: true,
         ])
     }
 

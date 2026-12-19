@@ -1,7 +1,7 @@
 import CoreMedia
 
 /// Mic chain:
-/// rumble filter → DeepFilterNet → voice gate → mouth click remover → mic gain → pop reducer → room echo
+/// rumble filter → DeepFilterNet → voice gate → mouth click remover → mic gain → mic match → pop reducer → room echo
 /// → depth (bass) → EQ → compressor → power → air restore → de-esser → warmth → limiter
 /// Runs on the mic's audio queue. Output timestamps are corrected for DeepFilterNet's delay.
 final class AudioProcessor {
@@ -21,6 +21,7 @@ final class AudioProcessor {
         var mouthClicks = true        // remove short tongue / saliva clicks
         var rumble = RumbleFilter.gentle
         var hearOriginal = false      // monitor plays the untouched mic (before/after check)
+        var micMatch: [Float] = []    // Mic match EQ gains for the selected mic (empty = off)
     }
 
     let params = Locked(Params())
@@ -30,6 +31,8 @@ final class AudioProcessor {
     let monitor = Locked<Monitor?>(nil)
     /// Auto setup measurement (raw mic, before anything). Nil except during the 8 s check.
     let analyzer = Locked<InputAnalyzer?>(nil)
+    /// Mic match measurement (raw mic spectrum). Nil except during the 15 s listen.
+    let spectrum = Locked<SpectrumAnalyzer?>(nil)
     /// Mic INPUT peak level 0...1 (raw mic × mic volume, before any processing), about 20 times
     /// per second, on the audio queue. It used to show the processed output, which the compressor,
     /// Power and limiter always push near full scale, so it read "too hot" at any mic volume.
@@ -45,6 +48,8 @@ final class AudioProcessor {
     private var builtRumble: RumbleFilter?
     private var rumble1 = Biquad.identity, rumble2 = Biquad.identity
     private var clicks = MouthClickRemover()
+    private var builtMatch: [Float]?
+    private var matchEQ = MicMatchEQ(gains: [])
     private var plosive = PlosiveReducer()
     private var roomEcho = RoomEchoReducer()
     private var gate = VoiceGate()
@@ -107,6 +112,11 @@ final class AudioProcessor {
         }
         clicks.enabled = p.mouthClicks
         analyzer.get()?.feed(input)
+        spectrum.get()?.feed(input)
+        if builtMatch != p.micMatch {
+            matchEQ = MicMatchEQ(gains: p.micMatch)
+            builtMatch = p.micMatch
+        }
 
         let writer = sink.get()
         writer?.appendRaw(Array(input))
@@ -168,6 +178,7 @@ final class AudioProcessor {
     @inline(__always) private func post(_ y: Float, _ p: Params) {
         if toDrop > 0 { toDrop -= 1; return }
         var s = clicks.process(gate.process(y)) * p.gain
+        if !p.micMatch.isEmpty { s = matchEQ.process(s) }
         if p.popReducer { s = plosive.process(s) }
         if p.roomEcho { s = roomEcho.process(s) }
         if p.depth > 0 { s = depth.process(s) }
