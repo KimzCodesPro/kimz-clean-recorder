@@ -5,6 +5,25 @@ import Carbon.HIToolbox
 
 enum RecState { case idle, recording, paused, saving }
 
+struct AutoSetupUndo {
+    var preset: VoicePreset, depth: Double, power: Double, enhance: Bool, noiseCancel: Bool
+    var strength: NoiseStrength, keyboard: KeyboardCleanup, rumble: RumbleFilter, gain: Double
+}
+
+enum AutoSetupPhase {
+    case idle
+    case quiet(Int)     // seconds left
+    case talk(Int)
+    case done(AutoSetupResult, AutoSetupUndo)
+
+    var isRunning: Bool {
+        switch self {
+        case .quiet, .talk: true
+        case .idle, .done: false
+        }
+    }
+}
+
 /// The app's single source of truth: screens, mics, audio settings, and the recording lifecycle.
 @MainActor
 final class Recorder: ObservableObject {
@@ -40,13 +59,20 @@ final class Recorder: ObservableObject {
     /// 0 ... 1: bigger, "amplified" voice (density + saturation).
     @Published var power: Double { didSet { pushParams(); save(power, Pref.power) } }
     @Published var airMode: AirMode { didSet { pushParams(); save(airMode.rawValue, Pref.airMode) } }
+    /// Removes short tongue / saliva clicks.
+    @Published var mouthClicks: Bool { didSet { pushParams(); save(mouthClicks, Pref.mouthClicks) } }
+    /// High-pass for desk / AC / traffic rumble.
+    @Published var rumble: RumbleFilter { didSet { pushParams(); save(rumble.rawValue, Pref.rumble) } }
+    /// While "Hear yourself" is on: play the untouched mic instead of the processed voice.
+    @Published var hearOriginal = false { didSet { pushParams() } }
+    @Published private(set) var autoSetup: AutoSetupPhase = .idle
     /// Native sample rate of the selected mic (16 kHz for headsets like the Jabra Evolve2 65).
     @Published private(set) var micSampleRate: Double = 48_000 { didSet { pushParams() } }
     /// Mic records only up to ~8–12 kHz (headset / Bluetooth / call-quality mic).
     var isHeadsetMic: Bool { micSampleRate < 32_000 }
     var airRestoreActive: Bool { airMode == .on || (airMode == .auto && isHeadsetMic) }
     /// Hear the processed voice live (use headphones).
-    @Published var monitoring = false { didSet { setMonitoring(monitoring); updateMicActivity() } }
+    @Published var monitoring = false { didSet { setMonitoring(monitoring); updateMicActivity(); pushParams() } }
     @Published private(set) var level: Float = 0
 
     // Recording
@@ -92,6 +118,8 @@ final class Recorder: ObservableObject {
         depth = d.double(forKey: Pref.depth)
         power = d.double(forKey: Pref.power)
         airMode = AirMode(rawValue: d.string(forKey: Pref.airMode) ?? "") ?? .auto
+        mouthClicks = d.bool(forKey: Pref.mouthClicks)
+        rumble = RumbleFilter(rawValue: d.string(forKey: Pref.rumble) ?? "") ?? .gentle
         selectedMicID = d.string(forKey: Pref.micID)
         pushParams()
     }
@@ -300,6 +328,58 @@ final class Recorder: ObservableObject {
         updateMicActivity()
     }
 
+    // MARK: - Auto setup
+
+    /// 3 s of silence (room noise), then 5 s of talking (voice level). Then picks the settings.
+    func runAutoSetup() async {
+        guard state == .idle, !autoSetup.isRunning else { return }
+        guard micAllowed, micInUse else {
+            errorMessage = "Auto setup needs the mic. Allow microphone access and keep this window open."
+            return
+        }
+        errorMessage = nil
+        let analyzer = InputAnalyzer()
+        processor.analyzer.set(analyzer)
+        defer { processor.analyzer.set(nil) }
+
+        for s in stride(from: AutoSetup.quietSeconds, to: 0, by: -1) {
+            autoSetup = .quiet(s)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        let quiet = analyzer.take()
+        for s in stride(from: AutoSetup.talkSeconds, to: 0, by: -1) {
+            autoSetup = .talk(s)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        let talk = analyzer.take()
+        guard state == .idle else { autoSetup = .idle; return }   // recording started meanwhile
+
+        let r = AutoSetup.decide(quiet: quiet, talk: talk, headset: isHeadsetMic)
+        let before = AutoSetupUndo(preset: preset, depth: depth, power: power, enhance: enhance,
+                                   noiseCancel: noiseCancel, strength: noiseStrength,
+                                   keyboard: keyboardCleanup, rumble: rumble, gain: micGain)
+        enhance = true
+        noiseCancel = true
+        preset = r.preset
+        depth = r.depth
+        power = r.power
+        noiseStrength = r.strength
+        keyboardCleanup = r.keyboard
+        rumble = r.rumble
+        if let g = r.gain { micGain = g }
+        autoSetup = .done(r, before)
+    }
+
+    func undoAutoSetup() {
+        guard case .done(_, let u) = autoSetup else { return }
+        preset = u.preset; depth = u.depth; power = u.power; enhance = u.enhance
+        noiseCancel = u.noiseCancel; noiseStrength = u.strength; keyboardCleanup = u.keyboard
+        rumble = u.rumble; micGain = u.gain
+        autoSetup = .idle
+    }
+
+    func dismissAutoSetup() { if !autoSetup.isRunning { autoSetup = .idle } }
+
     // MARK: - Helpers
 
     private func startTimer() {
@@ -319,7 +399,8 @@ final class Recorder: ObservableObject {
             noiseCancel: noiseCancel, noiseStrength: noiseStrength,
             enhance: enhance, preset: preset, gain: Float(micGain),
             popReducer: popReducer, roomEcho: roomEcho, keyboardCleanup: keyboardCleanup, warmth: warmth,
-            depth: Float(depth), power: Float(power), airRestore: airRestoreActive))
+            depth: Float(depth), power: Float(power), airRestore: airRestoreActive,
+            mouthClicks: mouthClicks, rumble: rumble, hearOriginal: monitoring && hearOriginal))
     }
 
     private func setMonitoring(_ on: Bool) {

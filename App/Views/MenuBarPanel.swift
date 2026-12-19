@@ -57,6 +57,9 @@ struct MenuBarPanel: View {
             Toggle("Hear yourself", isOn: $rec.monitoring)
                 .toggleStyle(.switch)
                 .controlSize(.small)
+            if rec.monitoring {
+                BeforeAfterPicker().controlSize(.small)
+            }
             Divider()
             HStack {
                 Button("Open window") {

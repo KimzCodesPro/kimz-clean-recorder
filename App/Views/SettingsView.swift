@@ -33,7 +33,7 @@ struct SettingsView: View {
                 Picker("Strength", selection: $rec.noiseStrength) {
                     ForEach(NoiseStrength.allCases) { Text($0.label).tag($0) }
                 }
-                Text("If words sound cut, use Balanced or Light. Max removes the most noise but can clip soft speech.")
+                Text("If words sound cut, use Balanced or Light. Max removes the most noise (capped at 60 dB so it no longer cuts soft words).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Voice") {
@@ -41,6 +41,14 @@ struct SettingsView: View {
                     ForEach(VoicePreset.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Pop reducer (p / b sounds)", isOn: $rec.popReducer)
+                Toggle("Mouth click remover", isOn: $rec.mouthClicks)
+                Text("Turns down short tongue / saliva clicks (under 4 ms). Consonants like s, t and k are kept.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Rumble filter", selection: $rec.rumble) {
+                    ForEach(RumbleFilter.allCases) { Text($0.label).tag($0) }
+                }
+                Text("Removes low hum from desks, AC and traffic. Use Strong only for heavy rumble: it can thin a deep voice.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("Keyboard cleanup (AI)", selection: $rec.keyboardCleanup) {
                     ForEach(KeyboardCleanup.allCases) { Text($0.label).tag($0) }
                 }

@@ -24,6 +24,8 @@ struct Biquad {
         self.init(b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0)
     }
 
+    static let identity = Biquad(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0)
+
     static func highPass(_ f: Double, q: Double = 0.707, sr: Double = 48_000) -> Biquad {
         let w = 2 * .pi * f / sr, c = cos(w), alpha = sin(w) / (2 * q)
         return Biquad((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha)
@@ -83,8 +85,122 @@ enum NoiseStrength: String, CaseIterable, Identifiable {
         case .light: 12
         case .balanced: 24
         case .strong: 40
-        case .max: 100
+        case .max: 60      // was 100: above ~60 dB it started cutting soft words
         }
+    }
+}
+
+// MARK: - Rumble filter
+
+/// High-pass at the start of the chain: removes desk / AC / traffic rumble below the voice.
+enum RumbleFilter: String, CaseIterable, Identifiable {
+    case gentle, medium, strong
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .gentle: "Gentle (80 Hz)"
+        case .medium: "Medium (100 Hz)"
+        case .strong: "Strong (120 Hz)"
+        }
+    }
+    var shortLabel: String { rawValue.capitalized }
+    /// Two biquads in series. Gentle = the original soft 80 Hz slope; Medium/Strong = steep 4th order.
+    var stages: (Biquad, Biquad) {
+        switch self {
+        case .gentle: (Biquad.highPass(80), Biquad.identity)
+        case .medium: (Biquad.highPass(100, q: 0.5412), Biquad.highPass(100, q: 1.3066))
+        case .strong: (Biquad.highPass(120, q: 0.5412), Biquad.highPass(120, q: 1.3066))
+        }
+    }
+}
+
+// MARK: - Mouth click remover
+
+/// Finds mouth clicks (tongue / saliva "tk" sounds): high-frequency bursts under 4 ms that are
+/// 12 dB+ louder than the audio 5–15 ms before AND after them. Consonants ("s", "t", "k") stay
+/// loud for 10–40 ms, so they don't match. Only the >5 kHz part of a click is turned down
+/// (−18 dB) with a smooth fade; the voice underneath is untouched.
+/// Always delays audio by `latency` (even when off) so audio/video sync never changes.
+struct MouthClickRemover {
+    var enabled = true
+    static let latency = 1_088                 // ~23 ms: look 15 ms ahead + start the repair 3 ms early
+
+    private let A = 240, B = 720               // side windows: 5…15 ms away from the center
+    private let maxRun = 192                   // 4 ms
+    private let ratio: Double = 15.85          // 12 dB
+    private let floor: Double = 3.16e-8        // −75 dB: ignore near-silence
+    private let attenuation: Float = 0.126     // −18 dB on the high band
+    private let smooth: Float = 0.067          // ~0.3 ms gain fade
+
+    // Detection: steep 5 kHz high-pass (phase doesn't matter here).
+    private var hp1 = Biquad.highPass(5_000, q: 0.5412)
+    private var hp2 = Biquad.highPass(5_000, q: 1.3066)
+    private var sq = [Double](repeating: 0, count: 48)   // 1 ms energy window
+    private var sqSum: Double = 0
+    private var energy = [Double](repeating: 0, count: 2_048)
+    private var left: Double = 0, right: Double = 0
+    private var runStart = -1
+    // Repair: linear-phase split (97-tap low-pass at 4.5 kHz), so low + high == input exactly
+    // and turning the high band down can never make anything louder.
+    private static let taps: [Float] = {
+        let n = 97, m = 48, fc = 4_500.0 / 48_000.0
+        var t = (0..<n).map { i -> Double in
+            let k = Double(i - m)
+            let sinc = k == 0 ? 2 * fc : sin(2 * .pi * fc * k) / (.pi * k)
+            let w = 0.42 - 0.5 * cos(2 * .pi * Double(i) / Double(n - 1)) + 0.08 * cos(4 * .pi * Double(i) / Double(n - 1))
+            return sinc * w
+        }
+        let sum = t.reduce(0, +)
+        t = t.map { $0 / sum }
+        return t.map(Float.init)
+    }()
+    private var xs = [Float](repeating: 0, count: 2_048)
+    private var mark = [Bool](repeating: false, count: 2_048)
+    private var gain: Float = 1
+    private var n = 0
+
+    mutating func process(_ x: Float) -> Float {
+        xs[n & 2_047] = x
+        let h = hp2.process(hp1.process(x))
+        let e2 = Double(h) * Double(h)
+        sqSum += e2 - sq[n % 48]
+        sq[n % 48] = e2
+        energy[n & 2_047] = max(sqSum, 0) / 48
+
+        // Judge the sample B (15 ms) back: we can now see 15 ms on both sides of it.
+        let c = n - B
+        if c - B - 1 >= 0 {
+            right += energy[(c + B - 1) & 2_047] - energy[(c + A - 1) & 2_047]
+            left += energy[(c - A - 1) & 2_047] - energy[(c - B - 1) & 2_047]
+            let side = max(left, right) / Double(B - A)
+            let ec = energy[c & 2_047]
+            let isBurst = enabled && ec > ratio * side && ec > floor
+            if isBurst, runStart < 0 {
+                runStart = c
+            } else if !isBurst, runStart >= 0 {
+                if c - runStart <= maxRun {              // short = click; long = consonant, keep
+                    let from = max(runStart - 144, n - Self.latency + 1)
+                    for i in from..<(c + 48) { mark[i & 2_047] = true }
+                }
+                runStart = -1
+            }
+        }
+
+        // Output the sample from `latency` ago, with its high band turned down if it was marked.
+        let o = n - Self.latency
+        n += 1
+        guard o >= 0 else { return 0 }
+        let slot = o & 2_047
+        let target: Float = mark[slot] ? attenuation : 1
+        mark[slot] = false
+        gain += (target - gain) * smooth
+        let xo = xs[slot]
+        if gain > 0.999 { return xo }                     // nothing to fix: exact pass-through
+        var lowBand: Float = 0
+        Self.taps.withUnsafeBufferPointer { t in
+            for k in 0..<t.count { lowBand += t[k] * xs[(o - 48 + k) & 2_047] }
+        }
+        return lowBand + (xo - lowBand) * gain
     }
 }
 

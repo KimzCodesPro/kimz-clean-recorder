@@ -20,6 +20,7 @@ struct ControlPanel: View {
 
             Divider()
             MicControls()
+            AutoSetupCard()
             Divider()
 
             Toggle(isOn: $rec.noiseCancel) {
@@ -53,6 +54,7 @@ struct ControlPanel: View {
             Toggle(isOn: $rec.monitoring) {
                 Label("Hear yourself (use headphones)", systemImage: "headphones")
             }
+            if rec.monitoring { BeforeAfterPicker() }
 
             LevelMeter(level: rec.level)
 
@@ -263,6 +265,91 @@ private struct LevelMeter: View {
             .frame(height: 6)
         }
         .help("Mic input level before processing. Keep loud words around the marker (green/orange); red means the mic is too hot.")
+    }
+}
+
+// MARK: - Before / after
+
+/// While monitoring: switch between the processed voice and the untouched mic.
+struct BeforeAfterPicker: View {
+    @EnvironmentObject private var rec: Recorder
+
+    var body: some View {
+        Picker(selection: $rec.hearOriginal) {
+            Text("After (processed)").tag(false)
+            Text("Before (original mic)").tag(true)
+        } label: {
+            Label("Listen to", systemImage: "arrow.left.arrow.right")
+        }
+        .pickerStyle(.segmented)
+        .help("Flip between the two while you talk to hear exactly what the app changes. Recording always uses the processed voice.")
+    }
+}
+
+// MARK: - Auto setup
+
+struct AutoSetupCard: View {
+    @EnvironmentObject private var rec: Recorder
+
+    var body: some View {
+        switch rec.autoSetup {
+        case .idle:
+            HStack {
+                Button { Task { await rec.runAutoSetup() } } label: {
+                    Label("Auto setup", systemImage: "wand.and.stars")
+                }
+                .disabled(rec.state != .idle)
+                Text("8 s: measures your room and voice, then sets everything")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        case .quiet(let s):
+            step(icon: "speaker.slash", title: "Stay quiet… \(s)",
+                 detail: "Don't talk or type. Measuring the room noise.",
+                 progress: Double(AutoSetup.quietSeconds - s) / Double(AutoSetup.quietSeconds + AutoSetup.talkSeconds))
+        case .talk(let s):
+            step(icon: "mic.fill", title: "Now talk normally… \(s)",
+                 detail: "Talk like you do in your videos. Measuring your voice.",
+                 progress: Double(AutoSetup.quietSeconds + AutoSetup.talkSeconds - s) / Double(AutoSetup.quietSeconds + AutoSetup.talkSeconds))
+        case .done(let r, _):
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Auto setup applied", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green).font(.callout.weight(.semibold))
+                Text(r.measured).font(.caption).foregroundStyle(.secondary)
+                Text(summary(r)).font(.caption)
+                ForEach(r.warnings, id: \.self) { w in
+                    Label(w, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("Undo") { rec.undoAutoSetup() }
+                    Button("Run again") { Task { await rec.runAutoSetup() } }
+                        .disabled(rec.state != .idle)
+                    Spacer()
+                    Button("OK") { rec.dismissAutoSetup() }
+                }
+                .controlSize(.small)
+            }
+            .padding(8)
+            .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func step(icon: String, title: String, detail: String, progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: icon).font(.callout.weight(.semibold))
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+            ProgressView(value: progress)
+        }
+        .padding(8)
+        .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func summary(_ r: AutoSetupResult) -> String {
+        var parts = ["Style \(r.preset.label)", "Depth \(Int(r.depth * 100))%", "Power 0%",
+                     "Strength \(r.strength.label)", "Keyboard \(r.keyboard.label)", "Rumble \(r.rumble.shortLabel)"]
+        if let g = r.gain { parts.insert("Mic volume \(Int((g * 100).rounded()))%", at: 0) }
+        return parts.joined(separator: " · ")
     }
 }
 
