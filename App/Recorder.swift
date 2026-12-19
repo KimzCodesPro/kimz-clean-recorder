@@ -5,6 +5,20 @@ import Carbon.HIToolbox
 
 enum RecState { case idle, recording, paused, saving }
 
+struct MicMatchReference {
+    var id: String
+    var name: String
+    var bands: [Double]
+}
+
+enum MicMatchPhase: Equatable {
+    case idle
+    case listening(Int)   // seconds left
+    case done(String)
+
+    var isListening: Bool { if case .listening = self { true } else { false } }
+}
+
 struct AutoSetupUndo {
     var preset: VoicePreset, depth: Double, power: Double, enhance: Bool, noiseCancel: Bool
     var strength: NoiseStrength, keyboard: KeyboardCleanup, rumble: RumbleFilter, gain: Double
@@ -41,6 +55,7 @@ final class Recorder: ObservableObject {
             guard selectedMicID != oldValue else { return }
             if micInUse { mic.select(deviceID: selectedMicID) }  // otherwise used on next start
             UserDefaults.standard.set(selectedMicID, forKey: Pref.micID)
+            pushParams()   // Mic match EQ follows the selected mic
         }
     }
     /// 0 ... 2 (0 % ... 200 %).
@@ -66,6 +81,13 @@ final class Recorder: ObservableObject {
     /// While "Hear yourself" is on: play the untouched mic instead of the processed voice.
     @Published var hearOriginal = false { didSet { pushParams() } }
     @Published private(set) var autoSetup: AutoSetupPhase = .idle
+    /// Mic match: the mic everything else is matched to, and each matched mic's EQ.
+    @Published private(set) var micMatchReference: MicMatchReference?
+    @Published private(set) var micMatches: [String: [Double]] = [:]
+    @Published var micMatchOn: Bool { didSet { pushParams(); save(micMatchOn, Pref.micMatchOn) } }
+    @Published private(set) var micMatchPhase: MicMatchPhase = .idle
+    var selectedMicName: String { mics.first { $0.id == selectedMicID }?.name ?? "this mic" }
+    var selectedMicMatch: [Double]? { selectedMicID.flatMap { micMatches[$0] } }
     /// Native sample rate of the selected mic (16 kHz for headsets like the Jabra Evolve2 65).
     @Published private(set) var micSampleRate: Double = 48_000 { didSet { pushParams() } }
     /// Mic records only up to ~8–12 kHz (headset / Bluetooth / call-quality mic).
@@ -120,6 +142,12 @@ final class Recorder: ObservableObject {
         airMode = AirMode(rawValue: d.string(forKey: Pref.airMode) ?? "") ?? .auto
         mouthClicks = d.bool(forKey: Pref.mouthClicks)
         rumble = RumbleFilter(rawValue: d.string(forKey: Pref.rumble) ?? "") ?? .gentle
+        micMatchOn = d.bool(forKey: Pref.micMatchOn)
+        if let r = d.dictionary(forKey: Pref.micMatchReference), let id = r["id"] as? String,
+           let name = r["name"] as? String, let bands = r["bands"] as? [Double] {
+            micMatchReference = MicMatchReference(id: id, name: name, bands: bands)
+        }
+        micMatches = (d.dictionary(forKey: Pref.micMatches) as? [String: [Double]]) ?? [:]
         selectedMicID = d.string(forKey: Pref.micID)
         pushParams()
     }
@@ -332,7 +360,7 @@ final class Recorder: ObservableObject {
 
     /// 3 s of silence (room noise), then 5 s of talking (voice level). Then picks the settings.
     func runAutoSetup() async {
-        guard state == .idle, !autoSetup.isRunning else { return }
+        guard state == .idle, !autoSetup.isRunning, !micMatchPhase.isListening else { return }
         guard micAllowed, micInUse else {
             errorMessage = "Auto setup needs the mic. Allow microphone access and keep this window open."
             return
@@ -380,6 +408,62 @@ final class Recorder: ObservableObject {
 
     func dismissAutoSetup() { if !autoSetup.isRunning { autoSetup = .idle } }
 
+    // MARK: - Mic match
+
+    /// Listens to the selected mic for 15 s. As reference: saves its sound. Otherwise: builds the
+    /// EQ that makes it sound like the reference mic.
+    func learnMicMatch(asReference: Bool) async {
+        guard state == .idle, !micMatchPhase.isListening, !autoSetup.isRunning,
+              let micID = selectedMicID else { return }
+        guard micAllowed, micInUse else {
+            errorMessage = "Mic match needs the mic. Allow microphone access and keep this window open."
+            return
+        }
+        guard asReference || micMatchReference != nil else { return }
+        errorMessage = nil
+        let analyzer = SpectrumAnalyzer()
+        processor.spectrum.set(analyzer)
+        defer { processor.spectrum.set(nil) }
+        for s in stride(from: MicMatch.seconds, to: 0, by: -1) {
+            micMatchPhase = .listening(s)
+            try? await Task.sleep(for: .seconds(1))
+            guard selectedMicID == micID else {       // mic switched mid-way: the result would be wrong
+                micMatchPhase = .done("Cancelled: the mic changed while listening.")
+                return
+            }
+        }
+        guard let profile = analyzer.profile() else {
+            micMatchPhase = .done("I didn't hear enough talking. Talk normally for the whole 15 seconds and try again.")
+            return
+        }
+        let name = selectedMicName
+        if asReference {
+            micMatchReference = MicMatchReference(id: micID, name: name, bands: profile)
+            UserDefaults.standard.set(["id": micID, "name": name, "bands": profile], forKey: Pref.micMatchReference)
+            micMatches[micID] = nil                   // the reference needs no correction
+            saveMatches()
+            micMatchPhase = .done("Saved \(name) as your reference. Now select another mic and press Match.")
+        } else if let ref = micMatchReference {
+            let gains = MicMatch.correction(reference: ref.bands, mic: profile)
+            micMatches[micID] = gains
+            saveMatches()
+            micMatchOn = true
+            micMatchPhase = .done("\(name) now sounds like \(ref.name): \(MicMatch.summary(gains)).")
+        }
+        pushParams()
+    }
+
+    func removeMicMatch() {
+        guard let id = selectedMicID else { return }
+        micMatches[id] = nil
+        saveMatches()
+        pushParams()
+    }
+
+    func dismissMicMatchMessage() { if !micMatchPhase.isListening { micMatchPhase = .idle } }
+
+    private func saveMatches() { UserDefaults.standard.set(micMatches, forKey: Pref.micMatches) }
+
     // MARK: - Helpers
 
     private func startTimer() {
@@ -400,7 +484,8 @@ final class Recorder: ObservableObject {
             enhance: enhance, preset: preset, gain: Float(micGain),
             popReducer: popReducer, roomEcho: roomEcho, keyboardCleanup: keyboardCleanup, warmth: warmth,
             depth: Float(depth), power: Float(power), airRestore: airRestoreActive,
-            mouthClicks: mouthClicks, rumble: rumble, hearOriginal: monitoring && hearOriginal))
+            mouthClicks: mouthClicks, rumble: rumble, hearOriginal: monitoring && hearOriginal,
+            micMatch: micMatchOn ? (selectedMicMatch ?? []).map(Float.init) : []))
     }
 
     private func setMonitoring(_ on: Bool) {
