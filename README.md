@@ -15,6 +15,10 @@ Pick a screen, pick a mic, press Record, and you get a small, sharp `.mp4` with 
 - **Power slider:** an "amplified", radio-style voice: fast compression plus saturation, so it sounds bigger at the same loudness.
 - **Extra voice tools** (in Settings): pop reducer, light room echo reduction, warmth.
 - **Keyboard cleanup** (Off / Light / Medium / Strong): AI voice gate that turns down key hits between words, independent of noise strength. Driven by the model's speech detection, so it never touches your voice while you speak.
+- **Auto setup**: 3 s quiet + 5 s talking, then it sets mic volume, voice style, Strength, Keyboard and Rumble for your mic and room, with warnings if the mic is too far or clipping. One-click Undo.
+- **Mouth click remover**: turns down tongue / saliva clicks (high-frequency bursts under 4 ms, 12 dB above both sides) with a linear-phase band split, so the voice under 4.5 kHz is untouched. Adds 23 ms of fixed delay (compensated, so A/V stays in sync).
+- **Rumble filter**: Gentle 80 Hz / Medium 100 Hz / Strong 120 Hz (steep 4th order).
+- **Before / after**: while monitoring, flip between the processed voice and the original mic.
 - **Loudness normalization** after recording, to −14 LUFS (YouTube), −16 LUFS (podcast) or −18 LUFS (soft, relaxed). The video is copied untouched.
 - **Hear yourself:** live headphone monitoring of the processed voice.
 - **Limiter** always on, so the audio never clips.

@@ -40,6 +40,8 @@ enum Pref {
     static let depth = "voiceDepth"
     static let power = "voicePower"
     static let airMode = "airRestoreMode"
+    static let mouthClicks = "mouthClickRemover"
+    static let rumble = "rumbleFilter"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -64,6 +66,8 @@ enum Pref {
             depth: 0.4,
             power: 0.3,
             airMode: AirMode.auto.rawValue,
+            mouthClicks: true,
+            rumble: RumbleFilter.gentle.rawValue,
         ])
     }
 

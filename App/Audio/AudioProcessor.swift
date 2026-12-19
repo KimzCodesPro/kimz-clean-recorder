@@ -1,7 +1,7 @@
 import CoreMedia
 
 /// Mic chain:
-/// high-pass → DeepFilterNet → voice gate → mic gain → pop reducer → room echo
+/// rumble filter → DeepFilterNet → voice gate → mouth click remover → mic gain → pop reducer → room echo
 /// → depth (bass) → EQ → compressor → power → air restore → de-esser → warmth → limiter
 /// Runs on the mic's audio queue. Output timestamps are corrected for DeepFilterNet's delay.
 final class AudioProcessor {
@@ -18,6 +18,9 @@ final class AudioProcessor {
         var depth: Float = 0          // 0...1, deeper / stronger bass
         var power: Float = 0          // 0...1, bigger, "amplified" voice
         var airRestore = false        // rebuild >8 kHz for headset mics
+        var mouthClicks = true        // remove short tongue / saliva clicks
+        var rumble = RumbleFilter.gentle
+        var hearOriginal = false      // monitor plays the untouched mic (before/after check)
     }
 
     let params = Locked(Params())
@@ -25,6 +28,8 @@ final class AudioProcessor {
     let sink = Locked<MovieWriter?>(nil)
     /// Live headphone monitoring (nil when off).
     let monitor = Locked<Monitor?>(nil)
+    /// Auto setup measurement (raw mic, before anything). Nil except during the 8 s check.
+    let analyzer = Locked<InputAnalyzer?>(nil)
     /// Mic INPUT peak level 0...1 (raw mic × mic volume, before any processing), about 20 times
     /// per second, on the audio queue. It used to show the processed output, which the compressor,
     /// Power and limiter always push near full scale, so it read "too hot" at any mic volume.
@@ -37,7 +42,9 @@ final class AudioProcessor {
     private var dfnAtten: Float?
     private var builtPreset: VoicePreset?
 
-    private var highPass = Biquad.highPass(80)
+    private var builtRumble: RumbleFilter?
+    private var rumble1 = Biquad.identity, rumble2 = Biquad.identity
+    private var clicks = MouthClickRemover()
     private var plosive = PlosiveReducer()
     private var roomEcho = RoomEchoReducer()
     private var gate = VoiceGate()
@@ -54,7 +61,8 @@ final class AudioProcessor {
     private var frameOut: [Float]
     private var out: [Float] = []
     private var toDrop: Int                   // DFN latency still to discard
-    private var limiterWarmup = LookaheadLimiter().latency  // limiter's 3 ms delay, discarded at its output
+    // Limiter (3 ms) + click remover (~23 ms) delays, discarded at the output so audio stays in sync.
+    private var warmup = LookaheadLimiter().latency + MouthClickRemover.latency
 
     // Timing: input sample index <-> host time, refreshed every buffer (no clock drift).
     private var inputCount: Int64 = 0
@@ -93,6 +101,12 @@ final class AudioProcessor {
             deEsser.ratioThreshold = v.deEssThreshold
             builtPreset = p.preset
         }
+        if builtRumble != p.rumble {
+            (rumble1, rumble2) = p.rumble.stages
+            builtRumble = p.rumble
+        }
+        clicks.enabled = p.mouthClicks
+        analyzer.get()?.feed(input)
 
         let writer = sink.get()
         writer?.appendRaw(Array(input))
@@ -105,7 +119,7 @@ final class AudioProcessor {
         inputCount += Int64(input.count)
 
         for x in input {
-            pending.append(highPass.process(x))
+            pending.append(rumble2.process(rumble1.process(x)))
             peak = max(peak, abs(x * p.gain))
         }
         peakCount += input.count
@@ -138,6 +152,8 @@ final class AudioProcessor {
         }
         pending.removeFirst(start)
 
+        // Before/after check: hear the untouched mic at the same volume.
+        if p.hearOriginal { monitor.get()?.push(input.map { $0 * p.gain }) }
         guard !out.isEmpty else { return }
 
         // Output sample m (after dropping the latency) lines up with input sample m.
@@ -146,12 +162,12 @@ final class AudioProcessor {
         outputCount += Int64(out.count)
 
         sink.get()?.appendAudio(out, at: outPTS)
-        monitor.get()?.push(out)
+        if !p.hearOriginal { monitor.get()?.push(out) }
     }
 
     @inline(__always) private func post(_ y: Float, _ p: Params) {
         if toDrop > 0 { toDrop -= 1; return }
-        var s = gate.process(y) * p.gain
+        var s = clicks.process(gate.process(y)) * p.gain
         if p.popReducer { s = plosive.process(s) }
         if p.roomEcho { s = roomEcho.process(s) }
         if p.depth > 0 { s = depth.process(s) }
@@ -166,7 +182,7 @@ final class AudioProcessor {
         }
         if p.warmth { s = warmth.process(s) }
         s = limiter.process(s)
-        if limiterWarmup > 0 { limiterWarmup -= 1; return }  // keeps audio in sync with video
+        if warmup > 0 { warmup -= 1; return }  // keeps audio in sync with video
         out.append(s)
     }
 }
