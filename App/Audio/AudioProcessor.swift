@@ -25,7 +25,9 @@ final class AudioProcessor {
     let sink = Locked<MovieWriter?>(nil)
     /// Live headphone monitoring (nil when off).
     let monitor = Locked<Monitor?>(nil)
-    /// Peak level 0...1, about 20 times per second (called on the audio queue).
+    /// Mic INPUT peak level 0...1 (raw mic × mic volume, before any processing), about 20 times
+    /// per second, on the audio queue. It used to show the processed output, which the compressor,
+    /// Power and limiter always push near full scale, so it read "too hot" at any mic volume.
     var onLevel: (@Sendable (Float) -> Void)?
 
     private static let sr = 48_000.0
@@ -102,7 +104,17 @@ final class AudioProcessor {
         anchorTime = pts
         inputCount += Int64(input.count)
 
-        for x in input { pending.append(highPass.process(x)) }
+        for x in input {
+            pending.append(highPass.process(x))
+            peak = max(peak, abs(x * p.gain))
+        }
+        peakCount += input.count
+        if peakCount >= 2_400 { // ~50 ms
+            let db = 20 * log10(max(peak, 1e-5))
+            onLevel?(min(max((db + 60) / 60, 0), 1))   // −60 dBFS … 0 dBFS
+            peak = 0
+            peakCount = 0
+        }
 
         out.removeAll(keepingCapacity: true)
         var start = 0
@@ -156,14 +168,5 @@ final class AudioProcessor {
         s = limiter.process(s)
         if limiterWarmup > 0 { limiterWarmup -= 1; return }  // keeps audio in sync with video
         out.append(s)
-
-        peak = max(peak, abs(s))
-        peakCount += 1
-        if peakCount >= 2_400 { // 50 ms
-            let db = 20 * log10(max(peak, 1e-5))
-            onLevel?(min(max((db + 60) / 60, 0), 1))
-            peak = 0
-            peakCount = 0
-        }
     }
 }

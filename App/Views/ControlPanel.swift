@@ -237,19 +237,32 @@ struct MicControls: View {
     }
 }
 
+/// Mic input meter (−60…0 dBFS, before processing).
+/// Green: up to −6 dBFS (good speech level). Orange: −6…−1 dBFS (hot, fine for loud words).
+/// Red: above −1 dBFS (the mic is close to clipping — lower the mic volume or the mic's own gain).
 private struct LevelMeter: View {
     let level: Float
+    private let orange: Float = 0.9     // −6 dBFS
+    private let red: Float = 0.983      // −1 dBFS
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(level > 0.92 ? Color.red : level > 0.8 ? .orange : .green)
-                    .frame(width: geo.size.width * CGFloat(level))
-                    .animation(.linear(duration: 0.05), value: level)
+        HStack(spacing: 8) {
+            Text("Mic input").font(.caption).foregroundStyle(.secondary)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule().fill(level > red ? Color.red : level > orange ? .orange : .green)
+                        .frame(width: geo.size.width * CGFloat(level))
+                        .animation(.linear(duration: 0.05), value: level)
+                    // Marker at −6 dBFS: aim for speech peaks just below it.
+                    Rectangle().fill(.secondary.opacity(0.6))
+                        .frame(width: 1, height: 8)
+                        .offset(x: geo.size.width * CGFloat(orange))
+                }
             }
+            .frame(height: 6)
         }
-        .frame(height: 6)
+        .help("Mic input level before processing. Keep loud words around the marker (green/orange); red means the mic is too hot.")
     }
 }
 
