@@ -463,7 +463,7 @@ struct RecordBar: View {
             .disabled(rec.state == .idle || rec.state == .saving)
             .help("Stop (⌃⌘R)")
 
-            Button { Task { await rec.start() } } label: {
+            Button { Task { await rec.record() } } label: {
                 Label("Record", systemImage: "record.circle")
             }
             .buttonStyle(.borderedProminent)

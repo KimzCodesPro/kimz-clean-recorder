@@ -54,7 +54,11 @@ final class Recorder: ObservableObject {
         didSet {
             guard selectedMicID != oldValue else { return }
             if micInUse { mic.select(deviceID: selectedMicID) }  // otherwise used on next start
-            UserDefaults.standard.set(selectedMicID, forKey: Pref.micID)
+            // A mic the user picked becomes the default; a temporary fallback doesn't.
+            if !autoSelectingMic, let id = selectedMicID {
+                UserDefaults.standard.set(id, forKey: Pref.micID)
+                UserDefaults.standard.set(mics.first { $0.id == id }?.name, forKey: Pref.micName)
+            }
             pushParams()   // Mic match EQ follows the selected mic
         }
     }
@@ -219,11 +223,48 @@ final class Recorder: ObservableObject {
         }
     }
 
+    private var autoSelectingMic = false
+
     func refreshMics() {
         mics = MicCapture.availableMics()
-        if selectedMicID == nil || !mics.contains(where: { $0.id == selectedMicID }) {
+        autoSelectingMic = true
+        defer { autoSelectingMic = false }
+        let saved = UserDefaults.standard.string(forKey: Pref.micID)
+        if state == .idle, let saved, mics.contains(where: { $0.id == saved }) {
+            selectedMicID = saved                     // your default mic is connected: use it
+        } else if selectedMicID == nil || !mics.contains(where: { $0.id == selectedMicID }) {
+            // Default not connected (or the current mic was unplugged): use another for now.
             selectedMicID = mic.currentDeviceID ?? MicCapture.defaultMicID() ?? mics.first?.id
         }
+    }
+
+    /// Defaults that aren't connected right now, e.g. ["screen “MSI G271CQR”"].
+    private var missingDefaults: [String] {
+        let d = UserDefaults.standard
+        var missing: [String] = []
+        if let key = d.string(forKey: Pref.displayKey), !displays.contains(where: { $0.key == key }) {
+            missing.append("screen “\(d.string(forKey: Pref.displayName) ?? "your default screen")”")
+        }
+        if let id = d.string(forKey: Pref.micID), !mics.contains(where: { $0.id == id }) {
+            missing.append("mic “\(d.string(forKey: Pref.micName) ?? "your default mic")”")
+        }
+        return missing
+    }
+
+    /// Before recording: if a default screen or mic isn't connected, ask first.
+    private func confirmMissingDefaults() -> Bool {
+        let missing = missingDefaults
+        guard !missing.isEmpty else { return true }
+        let screen = displays.first { $0.id == selectedDisplayID }?.name ?? "no screen"
+        let micName = mics.first { $0.id == selectedMicID }?.name ?? "no mic"
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Your default \(missing.joined(separator: " and ")) \(missing.count == 1 ? "isn't" : "aren't") connected"
+        alert.informativeText = "If you continue, the recording will use:\n• Screen: \(screen)\n• Mic: \(micName)"
+        alert.addButton(withTitle: "Continue recording")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// The user picked a screen: use it and remember it as the default for next launches.
@@ -231,6 +272,7 @@ final class Recorder: ObservableObject {
         guard state == .idle, let d = displays.first(where: { $0.id == id }) else { return }
         selectedDisplayID = id
         UserDefaults.standard.set(d.key, forKey: Pref.displayKey)
+        UserDefaults.standard.set(d.name, forKey: Pref.displayName)
     }
 
     func refreshDisplays() async {
@@ -258,7 +300,17 @@ final class Recorder: ObservableObject {
     // MARK: - Recording
 
     func toggleRecord() async {
-        if state == .idle { await start() } else { await stop() }
+        if state == .idle {
+            await record()
+        } else {
+            await stop()
+        }
+    }
+
+    /// Record button / hotkey: checks the default screen and mic first.
+    func record() async {
+        guard state == .idle, confirmMissingDefaults() else { return }
+        await start()
     }
 
     func togglePause() {
