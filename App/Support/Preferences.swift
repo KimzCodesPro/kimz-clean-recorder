@@ -26,7 +26,8 @@ enum Pref {
     static let noiseCancel = "noiseCancel"
     static let enhance = "enhance"
     static let micGain = "micGain"
-    static let micID = "micID"
+    static let micID = "micID"                           // the mic the user picked last (default)
+    static let micName = "micName"
     static let preset = "voicePreset"
     static let noiseStrength = "noiseStrength"
     static let popReducer = "popReducer"
@@ -43,6 +44,7 @@ enum Pref {
     static let mouthClicks = "mouthClickRemover"
     static let rumble = "rumbleFilter"
     static let displayKey = "defaultDisplayKey"          // the screen the user picked last
+    static let displayName = "defaultDisplayName"
     static let micMatchOn = "micMatchOn"
     static let micMatchReference = "micMatchReference"   // ["id", "name", "bands"]
     static let micMatches = "micMatches"                 // [mic ID: [dB gains]]
