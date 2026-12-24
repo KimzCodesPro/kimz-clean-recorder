@@ -42,6 +42,7 @@ enum Pref {
     static let airMode = "airRestoreMode"
     static let mouthClicks = "mouthClickRemover"
     static let rumble = "rumbleFilter"
+    static let displayKey = "defaultDisplayKey"          // the screen the user picked last
     static let micMatchOn = "micMatchOn"
     static let micMatchReference = "micMatchReference"   // ["id", "name", "bands"]
     static let micMatches = "micMatches"                 // [mic ID: [dB gains]]

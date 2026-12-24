@@ -3,6 +3,8 @@ import AppKit
 
 struct DisplayInfo: Identifiable, Equatable {
     let id: CGDirectDisplayID
+    /// Stable across restarts and replugging (the monitor's hardware UUID); display IDs can change.
+    let key: String
     let name: String
     let pixelWidth: Int
     let pixelHeight: Int
@@ -14,7 +16,8 @@ struct DisplayInfo: Identifiable, Equatable {
 
     static func make(from display: SCDisplay) -> DisplayInfo {
         let (w, h) = pixelSize(display)
-        return DisplayInfo(id: display.displayID, name: name(for: display.displayID),
+        let n = name(for: display.displayID)
+        return DisplayInfo(id: display.displayID, key: stableKey(display.displayID, name: n, width: w, height: h), name: n,
                            pixelWidth: w, pixelHeight: h, thumbnail: nil)
     }
 
@@ -24,6 +27,15 @@ struct DisplayInfo: Identifiable, Equatable {
             return (mode.pixelWidth & ~1, mode.pixelHeight & ~1)
         }
         return (display.width * 2, display.height * 2)
+    }
+
+    /// The monitor's UUID from macOS, or name + resolution if macOS doesn't give one.
+    static func stableKey(_ id: CGDirectDisplayID, name: String, width: Int, height: Int) -> String {
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
+           let str = CFUUIDCreateString(nil, uuid) as String? {
+            return str
+        }
+        return "\(name)-\(width)x\(height)"
     }
 
     static func name(for id: CGDirectDisplayID) -> String {

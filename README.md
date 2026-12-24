@@ -5,7 +5,7 @@ Pick a screen, pick a mic, press Record, and you get a small, sharp `.mp4` with 
 
 ## Features
 
-- **Pick any connected screen.** Live thumbnails, native Retina resolution, 30 or 60 fps.
+- **Pick any connected screen.** Live thumbnails, native Retina resolution, 30 or 60 fps. The app remembers the screen you picked (by the monitor's hardware ID) and selects it again on the next launch, or as soon as that monitor is plugged back in.
 - **Mic picker.** Lists every connected mic. USB mics are picked up when you plug them in, and you can **switch mics while recording**. If the active mic is unplugged, it falls back to the system default.
 - **Mic volume slider** from 0–200%, also adjustable while recording. Double-click the % to reset it to 100%.
 - **Noise cancel** with DeepFilterNet3 (on-device AI, model embedded in the app).

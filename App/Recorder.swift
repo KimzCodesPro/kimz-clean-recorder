@@ -46,7 +46,7 @@ final class Recorder: ObservableObject {
 
     // Screens
     @Published private(set) var displays: [DisplayInfo] = []
-    @Published var selectedDisplayID: CGDirectDisplayID? = nil
+    @Published private(set) var selectedDisplayID: CGDirectDisplayID? = nil
 
     // Mics (can change while recording)
     @Published private(set) var mics: [MicInfo] = []
@@ -226,12 +226,25 @@ final class Recorder: ObservableObject {
         }
     }
 
+    /// The user picked a screen: use it and remember it as the default for next launches.
+    func selectDisplay(_ id: CGDirectDisplayID) {
+        guard state == .idle, let d = displays.first(where: { $0.id == id }) else { return }
+        selectedDisplayID = id
+        UserDefaults.standard.set(d.key, forKey: Pref.displayKey)
+    }
+
     func refreshDisplays() async {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             displays = content.displays.map { DisplayInfo.make(from: $0) }
-            if selectedDisplayID == nil || !displays.contains(where: { $0.id == selectedDisplayID }) {
-                selectedDisplayID = displays.first?.id
+            // Never switch screens in the middle of a recording.
+            if state == .idle {
+                let saved = UserDefaults.standard.string(forKey: Pref.displayKey)
+                if let match = displays.first(where: { $0.key == saved }) {
+                    selectedDisplayID = match.id          // your default screen is connected: use it
+                } else if selectedDisplayID == nil || !displays.contains(where: { $0.id == selectedDisplayID }) {
+                    selectedDisplayID = displays.first?.id // default not connected: use another for now, keep the default saved
+                }
             }
             for d in content.displays {
                 let img = await ScreenCapture.thumbnail(of: d)
