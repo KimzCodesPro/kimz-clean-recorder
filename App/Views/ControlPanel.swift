@@ -92,7 +92,7 @@ private struct DisplayGrid: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
             ForEach(rec.displays) { d in
                 DisplayCard(display: d, selected: d.id == rec.selectedDisplayID)
-                    .onTapGesture { rec.selectedDisplayID = d.id }
+                    .onTapGesture { rec.selectDisplay(d.id) }
             }
         }
         .disabled(rec.state != .idle)
